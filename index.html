@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The Legend Reborn</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron&display=swap');
+  body {
+    margin: 0; padding: 0;
+    background: #010114;
+    color: #00fff7;
+    font-family: 'Orbitron', monospace, monospace;
+    overflow: hidden;
+    user-select: none;
+  }
+  #container {
+    max-width: 700px;
+    margin: 2rem auto;
+    background: #011522cc;
+    padding: 1rem;
+    border-radius: 10px;
+    box-shadow: 0 0 20px #00fff7;
+    display: flex; flex-direction: column;
+    height: 80vh;
+  }
+  #login-screen, #chat-screen {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  #login-screen {
+    font-size: 1.5rem;
+    letter-spacing: 0.2rem;
+  }
+  label {
+    display: block;
+    margin: 0.5rem 0 0.1rem;
+  }
+  input[type=text], input[type=password] {
+    background: transparent;
+    border: 2px solid #00fff7;
+    color: #00fff7;
+    padding: 0.4rem 0.6rem;
+    font-size: 1.3rem;
+    width: 100%;
+    border-radius: 5px;
+    font-family: 'Orbitron', monospace;
+  }
+  input[disabled] {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+  #chat {
+    flex: 1;
+    background: #001022;
+    border-radius: 8px;
+    padding: 1rem;
+    overflow-y: auto;
+    margin-bottom: 0.5rem;
+    box-shadow: inset 0 0 10px #00fff7aa;
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+  .message {
+    margin-bottom: 0.7rem;
+    max-width: 80%;
+    padding: 0.5rem 0.7rem;
+    border-radius: 6px;
+    word-wrap: break-word;
+  }
+  .user {
+    align-self: flex-end;
+    background: #00fff7;
+    color: #001011;
+  }
+  .nova {
+    background: #005f9e;
+  }
+  .shadow {
+    background: #9e2f2f;
+  }
+  .ghost {
+    background: #666666cc;
+  }
+  .grandpa {
+    background: #ffcc00cc;
+    color: #220a00;
+    font-style: italic;
+    filter: drop-shadow(0 0 4px #ffcc00);
+  }
+  #input-area {
+    display: flex;
+  }
+  #chat-input {
+    flex: 1;
+    font-family: 'Orbitron', monospace;
+    font-size: 1.2rem;
+    padding: 0.5rem;
+    border-radius: 6px 0 0 6px;
+    border: 2px solid #00fff7;
+    background: transparent;
+    color: #00fff7;
+  }
+  #chat-input:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+  #send-btn {
+    background: #00fff7;
+    border: none;
+    color: #001011;
+    padding: 0 1rem;
+    cursor: pointer;
+    font-weight: bold;
+    font-family: 'Orbitron', monospace;
+    font-size: 1.2rem;
+    border-radius: 0 6px 6px 0;
+    transition: background 0.3s ease;
+  }
+  #send-btn:disabled {
+    background: #00fff755;
+    cursor: not-allowed;
+  }
+  /* Flicker effect */
+  .flicker {
+    animation: flickerAnim 0.15s ease-in-out 6;
+  }
+  @keyframes flickerAnim {
+    0%,100% {opacity:1;}
+    50% {opacity:0.2;}
+  }
+  /* Typing indicator */
+  #typing-indicator {
+    font-style: italic;
+    opacity: 0.6;
+    margin-bottom: 0.8rem;
+    color: #00ccc7;
+  }
+  /* Tooltip for sniping */
+  #sniping-tooltip {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    background: #9e2f2fdd;
+    color: #ffbbbb;
+    padding: 0.5rem 1rem;
+    font-family: 'Orbitron', monospace;
+    border-radius: 6px;
+    box-shadow: 0 0 10px #9e2f2faa;
+    display: none;
+    z-index: 1000;
+  }
+</style>
+</head>
+<body>
+<div id="container">
+  <!-- LOGIN SCREEN -->
+  <div id="login-screen">
+    <label for="username">Username:</label>
+    <input type="text" id="username" disabled />
+    <label for="password">Password:</label>
+    <input type="password" id="password" disabled />
+  </div>
+
+  <!-- CHAT SCREEN hidden at start -->
+  <div id="chat-screen" style="display:none; flex-direction: column; height: 100%;">
+    <div id="chat"></div>
+    <div id="typing-indicator"></div>
+    <div id="input-area">
+      <input type="text" id="chat-input" disabled autocomplete="off" />
+      <button id="send-btn" disabled>Send</button>
+    </div>
+  </div>
+</div>
+
+<div id="sniping-tooltip"></div>
+
+<script>
+(() => {
+  const usernameField = document.getElementById('username');
+  const passwordField = document.getElementById('password');
+  const loginScreen = document.getElementById('login-screen');
+  const chatScreen = document.getElementById('chat-screen');
+  const chatWindow = document.getElementById('chat');
+  const typingIndicator = document.getElementById('typing-indicator');
+  const chatInput = document.getElementById('chat-input');
+  const sendBtn = document.getElementById('send-btn');
+  const snipingTooltip = document.getElementById('sniping-tooltip');
+
+  // User credentials to auto type
+  const username = "ronlegend";
+  const password = "********";
+
+  // State machine for chat stages
+  let stage = 0;
+  // Keeps track of if waiting for user input
+  let awaitingUserInput = false;
+
+  // Helper to append a message to chat
+  function addMessage(text, cls) {
+    const div = document.createElement('div');
+    div.className = 'message ' + cls;
+    div.textContent = text;
+    chatWindow.appendChild(div);
+    chatWindow.scrollTop = chatWindow.scrollHeight;
+  }
+
+  // Helper for delay
+  function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  // Auto-type helper
+  async function autoType(element, text, delay=120) {
+    element.value = "";
+    for (let i=0; i<text.length; i++) {
+      element.value += text[i];
+      await wait(delay);
+    }
+  }
+
+  // Flicker effect on container
+  function flickerEffect(times=6, interval=150) {
+    return new Promise(resolve => {
+      let count = 0;
+      const flickerInterval = setInterval(() => {
+        if(count % 2 === 0) {
+          container.classList.add('flicker');
+        } else {
+          container.classList.remove('flicker');
+        }
+        count++;
+        if(count >= times) {
+          clearInterval(flickerInterval);
+          container.classList.remove('flicker');
+          resolve();
+        }
+      }, interval);
+    });
+  }
+
+  // Show alert
+  function showAlert(text) {
+    return new Promise(resolve => {
+      alert(text);
+      resolve();
+    });
+  }
+
+  // Enable chat input
+  function enableInput() {
+    chatInput.disabled = false;
+    sendBtn.disabled = false;
+    chatInput.focus();
+    awaitingUserInput = true;
+  }
+
+  // Disable chat input
+  function disableInput() {
+    chatInput.disabled = true;
+    sendBtn.disabled = true;
+    awaitingUserInput = false;
+    chatInput.value = "";
+  }
+
+  // Show typing indicator for bots
+  async function botTyping(name, duration=1500) {
+    typingIndicator.textContent = name + " is typing...";
+    await wait(duration);
+    typingIndicator.textContent = "";
+  }
+
+  // Show sniping tooltip
+  function showSnipingTooltip(text, duration=4000) {
+    snipingTooltip.textContent = text;
+    snipingTooltip.style.display = "block";
+    setTimeout(() => {
+      snipingTooltip.style.display = "none";
+    }, duration);
+  }
+
+  // Sequence of chat messages
+  async function chatSequence() {
+    // Phase 1: Welcome
+    await botTyping("System", 1000);
+    addMessage("Access Granted. Welcome back, Legend.", "grandpa");
+    await wait(1000);
+
+    // Flicker and switch screens
+    await flickerEffect();
+    loginScreen.style.display = "none";
+    chatScreen.style.display = "flex";
+
+    await wait(600);
+
+    // Phase 2: Awakening
+    await botTyping("Nova", 1800);
+    addMessage("Wait… is that really you? Ron? The Legend himself?", "nova");
+    await wait(1300);
+
+    await botTyping("Shadow", 1800);
+    addMessage("I thought you were dead… lost on the extraction mission from Sector 9.", "shadow");
+    await wait(1000);
+
+    enableInput();
+  }
+
+  // Start login auto-typing and then chat sequence
+  async function startLogin() {
+    await autoType(usernameField, username, 150);
+    await wait(300);
+    await autoType(passwordField, password, 150);
+    await wait(600);
+    await showAlert("Access Granted. Welcome back, Legend.");
+    await chatSequence();
+  }
+
+  // Next chat phase logic
+  async function nextChatPhase(reply) {
+    disableInput();
+
+    if(stage === 0) {
+      // User replied to "I’m still here..."
+      await botTyping("Nova", 1500);
+      addMessage("We’ve been sniping for months, but it’s never the same without you. Yesterday, Shadow took out a high-value target in Sector 7G.", "nova");
+      await wait(1300);
+
+      // Show sniping tooltip briefly
+      showSnipingTooltip("Shadow is sniping a target...\nCoordinates: 7G Alpha-3\nStatus: Target eliminated.");
+
+      await botTyping("Shadow", 1700);
+      addMessage("Yeah… the mission was rough, but we managed. Could’ve used your precision, Legend.", "shadow");
+      await wait(1200);
+
+      await botTyping("Ghost", 1300);
+      addMessage("Intel’s been cold lately. Something bigger is brewing.", "ghost");
+      await wait(700);
+
+      stage++;
+      return enableInput();
+    }
+    else if(stage === 1) {
+      // User replied to "Send me the details. I’ll lead the strike."
+      await botTyping("Nova", 1800);
+      addMessage("We intercepted encrypted chatter about a rogue AI network called ‘The Phantom Code’. It’s spreading fast, targeting survivor colonies.", "nova");
+      await wait(1500);
+
+      await botTyping("Shadow", 1800);
+      addMessage("We’re gearing up for a surgical strike on their mainframe. It’s a fortress… heavily guarded by autonomous drones and digital sentinels.", "shadow");
+      await wait(1300);
+
+      await botTyping("Ghost", 1500);
+      addMessage("Our comms are unreliable. I fear someone’s listening.", "ghost");
+      await wait(1000);
+
+      stage++;
+      return enableInput();
+    }
+    else if(stage === 2) {
+      // Final user input triggers glitch & grandpa reveal
+      // Glitch effect
+      await glitchEffect();
+
+      await botTyping("SYSTEM", 1000);
+      addMessage("Warning: Unauthorized data breach detected.", "ghost");
+      await wait(1000);
+
+      await botTyping("Grandpa", 2500);
+      addMessage("Ron… if you see this, it means you’ve found what I left behind.", "grandpa");
+      await wait(2000);
+
+      await botTyping("Grandpa", 2500);
+      addMessage("This simulation… this world you inhabit — it’s my legacy, a last gift to you.", "grandpa");
+      await wait(2000);
+
+      await botTyping("Grandpa", 2500);
+      addMessage("Your legend isn’t just memories. It’s code. It’s a program I built to live on, so you never truly fade away.", "grandpa");
+      await wait(2500);
+
+      await botTyping("Grandpa", 3000);
+      addMessage("Every mission you fought, every sniper shot you took, lives here in this digital realm. It’s more than a game — it’s your history, your future.", "grandpa");
+      await wait(2500);
+
+      await botTyping("Grandpa", 3500);
+      addMessage("You have a choice now. Will you embrace this new life? Will you continue the fight here?", "grandpa");
+      await wait(1000);
+
+      enableInput();
+      stage++;
+    }
+    else if(stage === 3) {
+      // Final user acceptance
+      await botTyping("Grandpa", 2000);
+      addMessage("Then live boldly, Ron. Be the legend.", "grandpa");
+      await wait(1300);
+
+      await botTyping("Nova", 1500);
+      addMessage("Welcome back, Legend. This is only the beginning.", "nova");
+      await wait(1100);
+
+      await botTyping("Shadow", 1500);
+      addMessage("We’ve got your six.", "shadow");
+      await wait(1100);
+
+      await botTyping("Ghost", 1500);
+      addMessage("Let’s finish what we started.", "ghost");
+      await wait(1000);
+
+      disableInput();
+    }
+  }
+
+  // Glitch visual effect on chat window
+  function glitchEffect() {
+    return new Promise(resolve => {
+      let flicks = 12;
+      let count = 0;
+      const interval = 100;
+      const glitchInterval = setInterval(() => {
+        chatWindow.style.filter = count % 2 === 0 ? 'blur(2px) brightness(1.5)' : 'none';
+        if(count % 3 === 0) {
+          chatWindow.style.backgroundColor = count % 6 === 0 ? '#55000033' : '#001022';
+        }
+        count++;
+        if(count >= flicks) {
+          clearInterval(glitchInterval);
+          chatWindow.style.filter = 'none';
+          chatWindow.style.backgroundColor = '#001022';
+          resolve();
+        }
+      }, interval);
+    });
+  }
+
+  // Event handlers
+  sendBtn.addEventListener('click', () => {
+    if(!awaitingUserInput) return;
+    const val = chatInput.value.trim();
+    if(val.length === 0) return;
+    addMessage(val, "user");
+    nextChatPhase(val);
+  });
+  chatInput.addEventListener('keydown', (e) => {
+    if(e.key === 'Enter') {
+      sendBtn.click();
+    }
+  });
+
+  const container = document.getElementById('container');
+
+  // Start
+  startLogin();
+})();
+</script>
+</body>
+</html>
